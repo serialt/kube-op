@@ -5,9 +5,36 @@ metadata:
   name: manager-role
 rules:
 - apiGroups:
-  - web.imau.cc
+  - ""
   resources:
-  - vscodes
+  - configmaps
+  - persistentvolumeclaims
+  - serviceaccounts
+  - services
+  verbs:
+  - create
+  - delete
+  - get
+  - list
+  - patch
+  - update
+  - watch
+- apiGroups:
+  - apps
+  resources:
+  - deployments
+  verbs:
+  - create
+  - delete
+  - get
+  - list
+  - patch
+  - update
+  - watch
+- apiGroups:
+  - networking.k8s.io
+  resources:
+  - ingresses
   verbs:
   - create
   - delete
@@ -19,9 +46,15 @@ rules:
 - apiGroups:
   - web.imau.cc
   resources:
-  - vscodes/finalizers
+  - vscodes
   verbs:
+  - create
+  - delete
+  - get
+  - list
+  - patch
   - update
+  - watch
 - apiGroups:
   - web.imau.cc
   resources:

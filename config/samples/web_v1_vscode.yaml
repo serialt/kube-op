@@ -1,9 +1,16 @@
 apiVersion: web.imau.cc/v1
 kind: VSCode
 metadata:
-  labels:
-    app.kubernetes.io/name: kube-op
-    app.kubernetes.io/managed-by: kustomize
   name: vscode-sample
+  namespace: dev
 spec:
-  # TODO(user): Add fields here
+  image: docker.io/serialt/vscode:latest
+  port: 80
+  svcPort: 80
+  config:
+    CS_DISABLE_UPDATE_CHECK: "true"
+  domain: vscode.example.com
+  persistence:
+    enabled: true
+    size: 2Gi
+    mountPath: /data

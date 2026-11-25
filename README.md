@@ -1,144 +1,91 @@
 # VSCode Operator
 
-VSCode Operator is a Kubernetes operator that manages VSCode workloads through the namespaced `VSCode` custom resource (`web.local.com/v1`). For each resource, it reconciles a Deployment and Service. When `spec.domain` is set, it also creates an Ingress; clearing the domain removes the Ingress managed by that resource.
+The VSCode Operator manages code-server workloads from the namespaced
+`web.imau.cc/v1` `VSCode` custom resource. It reconciles a Deployment, Service,
+ConfigMap, and ServiceAccount. It can also manage a PersistentVolumeClaim and an
+Ingress when configured.
 
-## Prerequisites
+## Install
 
-- go version v1.24.0+
-- docker version 17.03+.
-- kubectl version v1.11.3+.
-- Access to a Kubernetes v1.11.3+ cluster.
-- Helm 3 to package or publish the chart.
-
-For this checkout, [go.mod](go.mod) declares Go 1.27.3, and the CRD uses `apiextensions.k8s.io/v1` (Kubernetes 1.16+). These are the effective minimum versions for building and deploying the current project. The deploying identity also needs permission to install CRDs and cluster-scoped RBAC resources.
-
-## Deploy
-
-Build and push the operator image to a registry accessible by the cluster:
+Build and push the controller image to a registry accessible by the cluster:
 
 ```sh
-make docker-build docker-push IMG=<some-registry>/caddy-op:<tag>
+make docker-build docker-push IMG=<registry>/vscode-operator:<tag>
 ```
 
-Install the CRD and deploy the operator:
+Install the CRD and deploy the controller:
 
 ```sh
 make install
-make deploy IMG=<some-registry>/caddy-op:<tag>
+make deploy IMG=<registry>/vscode-operator:<tag>
 ```
 
-The operator is deployed in the `dev` namespace. The deploying identity needs the cluster permissions required by the CRD and RBAC resources.
+The deploying identity needs permission to install CRDs and cluster-scoped RBAC
+resources.
 
-## Create a Caddy resource
+## Create a VSCode instance
 
-The sample resource is in the `dev` namespace. Create that namespace, then apply the sample:
+The example resource is in the `dev` namespace:
 
 ```sh
 kubectl create namespace dev
 kubectl apply -k config/samples/
 ```
 
-Example resource:
+Example:
 
 ```yaml
-apiVersion: web.local.com/v1
-kind: Caddy
+apiVersion: web.imau.cc/v1
+kind: VSCode
 metadata:
-    name: caddy-sample
-    namespace: dev
+  name: vscode-sample
+  namespace: dev
 spec:
-    replicas: 3
-    image: caddy:2.10-alpine
-    port: 80
-    svcPort: 80
-    domain: caddy.example.com
-        content: |
-            <h1>Hello from Caddy</h1>
-    # ingressClassName: nginx
+  image: docker.io/serialt/vscode:latest
+  port: 80
+  svcPort: 80
+  config:
+  domain: vscode.example.com
+  persistence:
+    enabled: true
+    size: 2Gi
+    mountPath: /data
 ```
 
-`replicas`, `image`, `port`, and `svcPort` configure the workload and Service. `content` is optional HTML served as `/var/www/html/index.html` by Caddy and is limited to 1 MB. When set, the image must include the `caddy` executable. `domain` is optional; when set, the operator creates an Ingress routing `/` to the Service. `ingressClassName` is optional. The cluster must have an Ingress controller to serve that route.
+`replicas` is limited to 0 or 1 and defaults to 1. `image`, `port`, and
+`svcPort` default to `docker.io/serialt/vscode:latest` and port 80. `password`
+defaults to `code`; the controller hashes it with Argon2i before placing it in
+the ConfigMap. An explicit `config.HASHED_PASSWORD` takes precedence.
+`nameOverride` optionally overrides the container name; when omitted, it is
+`vscode`, matching the chart's default name.
+`spec.password` is still stored in the custom resource, so protect access to
+that resource and use a stronger value outside trusted environments.
+Other `config` entries are also exposed through the ConfigMap.
+Setting `domain` creates an Ingress for `/`; `ingress.enabled: false` disables
+it, while `ingress.hosts` can configure multiple hosts and paths. The optional
+`persistence` block creates and mounts a PVC. Pod scheduling, security context,
+probes, resources, pull secrets, and ServiceAccount settings can also be set
+using the corresponding `spec` fields.
+If `ingressClassName` is omitted, the Ingress leaves its class unset so the
+cluster's default IngressClass can handle it.
 
-Check the custom resource and the objects managed for it:
+The operator does not manage Helm's autoscaling or Istio VirtualService
+features.
 
-```sh
-kubectl get caddies -n dev
-kubectl get deployments,services,ingresses -n dev
-```
-
-## Helm chart
-
-Package the chart locally:
-
-```sh
-make helm-package VERSION=<version>
-```
-
-To publish it to Quay, first authenticate with Helm, then push:
-
-```sh
-helm registry login quay.io
-make helm-push VERSION=<version> HELM_REPO=quay.io/serialt/charts
-```
-
-The chart is published as `oci://quay.io/serialt/charts/caddy-operator:<version>`. Install a published version with:
+Check the custom resource and managed objects:
 
 ```sh
-helm install caddy-operator oci://quay.io/serialt/charts/caddy-operator \
-    --version <version> --namespace dev --create-namespace
-```
-
-GitHub Actions builds and pushes the operator image to Aliyun and Quay, and packages and publishes the chart on each push. Configure `ALIYUN_REGISTRY_USERNAME`, `ALIYUN_REGISTRY_PASSWORD`, `QUAY_USERNAME`, and `QUAY_PASSWORD` as repository secrets. `DINGTALK_ACCESS_TOKEN` and `DINGTALK_SECRET` are optional and enable build notifications.
-
-## Uninstall
-
-Remove the sample custom resource before uninstalling its CRD:
-
-```sh
-kubectl delete -k config/samples/
-make undeploy
-make uninstall
-kubectl delete namespace dev
+kubectl get vscodes -n dev
+kubectl get deployments,services,configmaps,serviceaccounts,persistentvolumeclaims,ingresses -n dev
 ```
 
 ## Development
 
-Regenerate CRDs and RBAC manifests after changing API definitions:
+Regenerate the CRD and RBAC manifests after changing API definitions:
 
 ```sh
 make manifests
-```
-
-Install the CRDs and deploy the controller to the current Kubernetes context:
-
-```sh
-kubectl create namespace dev
-make install
-make deploy IMG=<some-registry>/caddy-op:<tag>
-```
-
-Verify the controller by applying the sample and waiting for its Deployment:
-
-```sh
-kubectl apply -k config/samples/
-kubectl get service,ingress caddy-sample -n dev
-```
-
-Remove the sample resource, controller, and CRD when finished:
-
-```sh
-kubectl delete -k config/samples/
-make undeploy
-make uninstall
-kubectl delete namespace dev
-```
-
-The same cleanup can be done directly with `kubectl`:
-
-```sh
-kubectl delete -k config/samples/ --ignore-not-found=true
-kubectl delete -k config/default --ignore-not-found=true
-kubectl delete namespace dev --ignore-not-found=true
+make generate
 ```
 
 Run the unit tests with:
@@ -147,37 +94,19 @@ Run the unit tests with:
 make test
 ```
 
-Run `make help` to see the available Make targets. The controller implementation and API types are under `internal/controller` and `api/v1`.
+Remove the sample resource and uninstall the controller and CRD:
+
+```sh
+kubectl delete -k config/samples/
+make undeploy
+make uninstall
+kubectl delete namespace dev
+```
 
 ## License
 
 Copyright 2026.
 
-Licensed under the Apache License, Version 2.0 (the "License");
-you may not use this file except in compliance with the License.
-You may obtain a copy of the License at
-
-        http://www.apache.org/licenses/LICENSE-2.0
-
-Unless required by applicable law or agreed to in writing, software
-distributed under the License is distributed on an "AS IS" BASIS,
-WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
-See the License for the specific language governing permissions and
-limitations under the License.
-
-## License
-
-Copyright 2026.
-
-Licensed under the Apache License, Version 2.0 (the "License");
-you may not use this file except in compliance with the License.
-You may obtain a copy of the License at
-
-    http://www.apache.org/licenses/LICENSE-2.0
-
-Unless required by applicable law or agreed to in writing, software
-distributed under the License is distributed on an "AS IS" BASIS,
-WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
-See the License for the specific language governing permissions and
-limitations under the License.
-
+Licensed under the Apache License, Version 2.0 (the "License"); you may not use
+this file except in compliance with the License. You may obtain a copy of the
+License at <http://www.apache.org/licenses/LICENSE-2.0>.

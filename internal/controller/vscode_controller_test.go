@@ -21,6 +21,9 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	appsv1 "k8s.io/api/apps/v1"
+	corev1 "k8s.io/api/core/v1"
+	networkingv1 "k8s.io/api/networking/v1"
 	"k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/types"
 	"sigs.k8s.io/controller-runtime/pkg/reconcile"
@@ -51,7 +54,18 @@ var _ = Describe("VSCode Controller", func() {
 						Name:      resourceName,
 						Namespace: "default",
 					},
-					// TODO(user): Specify other spec details if needed.
+					Spec: webv1.VSCodeSpec{
+						Image:            "code-server:test",
+						Port:             3000,
+						SvcPort:          8080,
+						Domain:           "code.example.com",
+						Config:           map[string]string{"CS_DISABLE_UPDATE_CHECK": "true"},
+						Persistence: &webv1.PersistenceSpec{
+							Enabled:   true,
+							Size:      "5Gi",
+							MountPath: "/workspace",
+						},
+					},
 				}
 				Expect(k8sClient.Create(ctx, resource)).To(Succeed())
 			}
@@ -77,8 +91,55 @@ var _ = Describe("VSCode Controller", func() {
 				NamespacedName: typeNamespacedName,
 			})
 			Expect(err).NotTo(HaveOccurred())
-			// TODO(user): Add more specific assertions depending on your controller's reconciliation logic.
-			// Example: If you expect a certain status condition after reconciliation, verify it here.
+
+			deployment := &appsv1.Deployment{}
+			Expect(k8sClient.Get(ctx, typeNamespacedName, deployment)).To(Succeed())
+			Expect(*deployment.Spec.Replicas).To(Equal(int32(1)))
+			Expect(deployment.Spec.Template.Spec.Containers[0].Name).To(Equal("vscode"))
+			Expect(deployment.Spec.Template.Spec.Containers[0].Image).To(Equal("code-server:test"))
+			Expect(deployment.Spec.Template.Spec.Containers[0].Ports[0].ContainerPort).To(Equal(int32(3000)))
+			Expect(deployment.Spec.Template.Spec.Containers[0].VolumeMounts[0].MountPath).To(Equal("/workspace"))
+
+			service := &corev1.Service{}
+			Expect(k8sClient.Get(ctx, typeNamespacedName, service)).To(Succeed())
+			Expect(service.Spec.Ports[0].Port).To(Equal(int32(8080)))
+
+			configMap := &corev1.ConfigMap{}
+			Expect(k8sClient.Get(ctx, typeNamespacedName, configMap)).To(Succeed())
+			Expect(configMap.Data).To(HaveKeyWithValue("CS_DISABLE_UPDATE_CHECK", "true"))
+			Expect(configMap.Data["HASHED_PASSWORD"]).To(HavePrefix("$argon2i$v=19$m=4096,t=3,p=1$"))
+			generatedPasswordHash := configMap.Data["HASHED_PASSWORD"]
+			_, err = controllerReconciler.Reconcile(ctx, reconcile.Request{NamespacedName: typeNamespacedName})
+			Expect(err).NotTo(HaveOccurred())
+			Expect(k8sClient.Get(ctx, typeNamespacedName, configMap)).To(Succeed())
+			Expect(configMap.Data["HASHED_PASSWORD"]).To(Equal(generatedPasswordHash))
+
+			claim := &corev1.PersistentVolumeClaim{}
+			Expect(k8sClient.Get(ctx, typeNamespacedName, claim)).To(Succeed())
+			Expect(claim.Spec.Resources.Requests.Storage().String()).To(Equal("5Gi"))
+
+			ingress := &networkingv1.Ingress{}
+			Expect(k8sClient.Get(ctx, typeNamespacedName, ingress)).To(Succeed())
+			Expect(ingress.Spec.Rules[0].Host).To(Equal("code.example.com"))
+			Expect(ingress.Spec.IngressClassName).To(BeNil())
+
+			Expect(k8sClient.Get(ctx, typeNamespacedName, vscode)).To(Succeed())
+			zero := int32(0)
+			vscode.Spec.Replicas = &zero
+			vscode.Spec.NameOverride = "editor"
+			vscode.Spec.Domain = ""
+			vscode.Spec.Config["HASHED_PASSWORD"] = "$argon2i$provided"
+			Expect(k8sClient.Update(ctx, vscode)).To(Succeed())
+			_, err = controllerReconciler.Reconcile(ctx, reconcile.Request{NamespacedName: typeNamespacedName})
+			Expect(err).NotTo(HaveOccurred())
+			Expect(k8sClient.Get(ctx, typeNamespacedName, deployment)).To(Succeed())
+			Expect(*deployment.Spec.Replicas).To(BeZero())
+			Expect(deployment.Spec.Template.Spec.Containers[0].Name).To(Equal("editor"))
+			Expect(k8sClient.Get(ctx, typeNamespacedName, ingress)).To(Satisfy(errors.IsNotFound))
+			Expect(k8sClient.Get(ctx, typeNamespacedName, configMap)).To(Succeed())
+			Expect(configMap.Data).To(HaveKeyWithValue("HASHED_PASSWORD", "$argon2i$provided"))
+			Expect(k8sClient.Get(ctx, typeNamespacedName, vscode)).To(Succeed())
+			Expect(vscode.Status.HashedPassword).To(BeEmpty())
 		})
 	})
 })
