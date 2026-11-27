@@ -199,7 +199,7 @@ docker-buildx: ## Build and push docker image for the manager for cross-platform
 	trap '$(CONTAINER_TOOL) buildx rm "$$builder" >/dev/null 2>&1 || true; rm -f Dockerfile.cross' EXIT; \
 	$(CONTAINER_TOOL) buildx create --name "$$builder"; \
 	$(CONTAINER_TOOL) buildx use "$$builder"; \
-	$(CONTAINER_TOOL) buildx build --push --platform="$(PLATFORMS)" --tag "$(IMG)" $(foreach tag,$(EXTRA_TAGS),--tag "$(tag)") -f Dockerfile.cross .
+	$(CONTAINER_TOOL) buildx build --push --provenance=false --platform="$(PLATFORMS)" --tag "$(IMG)" $(foreach tag,$(EXTRA_TAGS),--tag "$(tag)") -f Dockerfile.cross .
 
 .PHONY: build-installer
 build-installer: manifests generate kustomize ## Generate a consolidated YAML with CRDs and deployment.
