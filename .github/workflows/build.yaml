@@ -58,7 +58,7 @@ jobs:
           printf '%s' "$QUAY_PASSWORD" | helm registry login "$QUAY_HOST" \
             --username "$QUAY_USERNAME" --password-stdin
           make helm-push VERSION="${CHART_VERSION}" CHART_NAME="${CHART_NAME}" \
-            HELM_REPO="${CHART_REPO}"
+            HELM_REPO="${CHART_REPO}" IMG="${IMAGE_TAG}"
           CHART_ADDRESS="oci://${CHART_REPO}/${CHART_NAME}:${CHART_VERSION}"
 
           dingtalk_send() {

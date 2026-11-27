@@ -50,7 +50,9 @@ endif
 # This is useful for CI or a project to utilize a specific version of the operator-sdk toolkit.
 OPERATOR_SDK_VERSION ?= v1.42.2
 # Image URL to use all building/pushing image targets
-IMG ?= controller:latest
+REGISTRY ?= registry.cn-hangzhou.aliyuncs.com/serialt
+IMAGE_NAME ?= caddy-op
+IMG ?= $(REGISTRY)/$(IMAGE_NAME):latest
 
 # Get the currently used golang install path (in GOPATH/bin, unless GOBIN is set)
 ifeq (,$(shell go env GOBIN))
@@ -381,6 +383,7 @@ $(HELMIFY): $(LOCALBIN)
 helm: manifests kustomize helmify
 	rm -rf $(CHART_DIR)
 	mkdir -p $(dir $(CHART_DIR))
+	cd config/manager && $(KUSTOMIZE) edit set image controller=$(IMG)
 	$(KUSTOMIZE) build config/default | $(HELMIFY) $(CHART_DIR)
 
 .PHONY: helm-lint

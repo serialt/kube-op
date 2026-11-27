@@ -78,10 +78,11 @@ To publish it to Quay, first authenticate with Helm, then push:
 
 ```sh
 helm registry login quay.io
-make helm-push VERSION=<version> HELM_REPO=quay.io/serialt/charts
+make helm-push VERSION=<version> HELM_REPO=quay.io/serialt/charts \
+    IMG=<registry>/caddy-op:<image-tag>
 ```
 
-The chart is published as `oci://quay.io/serialt/charts/caddy-operator:<version>`. Install a published version with:
+The chart uses the image specified by `IMG` (default: `REGISTRY/caddy-op:latest`) and is published as `oci://quay.io/serialt/charts/caddy-operator:<version>`. Install a published version with:
 
 ```sh
 helm install caddy-operator oci://quay.io/serialt/charts/caddy-operator \
