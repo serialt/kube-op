@@ -61,6 +61,9 @@ func (r *CaddyReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl
 		}
 		return ctrl.Result{}, err
 	}
+	if !caddy.DeletionTimestamp.IsZero() {
+		return ctrl.Result{}, nil
+	}
 	labels := map[string]string{
 		"app": caddy.Name,
 	}

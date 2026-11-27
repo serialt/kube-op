@@ -26,6 +26,7 @@ import (
 	networkingv1 "k8s.io/api/networking/v1"
 	"k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/types"
+	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 	"sigs.k8s.io/controller-runtime/pkg/reconcile"
 
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -139,6 +140,39 @@ var _ = Describe("Caddy Controller", func() {
 			Expect(deployment.Spec.Template.Spec.Containers[0].Command).To(BeEmpty())
 			Expect(deployment.Spec.Template.Spec.Containers[0].Args).To(BeEmpty())
 			Expect(deployment.Spec.Template.Spec.Volumes).To(BeEmpty())
+		})
+	})
+
+	var _ = Describe("Caddy deletion", func() {
+		It("does not recreate managed resources while the Caddy is terminating", func() {
+			deletionTimestamp := metav1.Now()
+			deletingCaddy := &webv1.Caddy{
+				ObjectMeta: metav1.ObjectMeta{
+					Name:              "deleting-caddy",
+					Namespace:         "default",
+					DeletionTimestamp: &deletionTimestamp,
+					Finalizers:        []string{"foregroundDeletion"},
+				},
+			}
+			fakeClient := fake.NewClientBuilder().
+				WithScheme(k8sClient.Scheme()).
+				WithObjects(deletingCaddy).
+				Build()
+			reconciler := &CaddyReconciler{
+				Client: fakeClient,
+				Scheme: k8sClient.Scheme(),
+			}
+
+			_, err := reconciler.Reconcile(context.Background(), reconcile.Request{
+				NamespacedName: types.NamespacedName{Name: deletingCaddy.Name, Namespace: deletingCaddy.Namespace},
+			})
+			Expect(err).NotTo(HaveOccurred())
+
+			deployment := &appsv1.Deployment{}
+			err = fakeClient.Get(context.Background(), types.NamespacedName{
+				Name: deletingCaddy.Name, Namespace: deletingCaddy.Namespace,
+			}, deployment)
+			Expect(errors.IsNotFound(err)).To(BeTrue())
 		})
 	})
 })
