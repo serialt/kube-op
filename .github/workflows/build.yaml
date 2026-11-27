@@ -26,7 +26,15 @@ jobs:
         with:
           go-version-file: go.mod
 
-      - name: Build and Push Docker Image
+      - name: Set up QEMU
+        uses: docker/setup-qemu-action@v3
+        with:
+          platforms: arm64
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Build and Push Multi-architecture Docker Image
         env:
           REGISTRY_PASSWORD: ${{ secrets.ALIYUN_REGISTRY_PASSWORD }}
           QUAY_PASSWORD: ${{ secrets.QUAY_PASSWORD }}
@@ -51,9 +59,9 @@ jobs:
             --username "$REGISTRY_USERNAME" --password-stdin
           printf '%s' "$QUAY_PASSWORD" | docker login "$QUAY_HOST" \
             --username "$QUAY_USERNAME" --password-stdin
-          make docker-build docker-push IMG="${IMAGE_TAG}"
-          docker tag "$IMAGE_TAG" "${QUAY_IMAGE}:${TAG_NAME}"
-          docker push "${QUAY_IMAGE}:${TAG_NAME}"
+          make docker-buildx IMG="${IMAGE_TAG}" \
+            EXTRA_TAGS="${QUAY_IMAGE}:${TAG_NAME}" \
+            PLATFORMS=linux/arm64,linux/amd64
 
           printf '%s' "$QUAY_PASSWORD" | helm registry login "$QUAY_HOST" \
             --username "$QUAY_USERNAME" --password-stdin

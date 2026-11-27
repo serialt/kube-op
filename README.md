@@ -89,7 +89,7 @@ helm install caddy-operator oci://quay.io/serialt/charts/caddy-operator \
     --version <version> --namespace dev --create-namespace
 ```
 
-GitHub Actions builds and pushes the operator image to Aliyun and Quay, and packages and publishes the chart on each push. Configure `ALIYUN_REGISTRY_USERNAME`, `ALIYUN_REGISTRY_PASSWORD`, `QUAY_USERNAME`, and `QUAY_PASSWORD` as repository secrets. `DINGTALK_ACCESS_TOKEN` and `DINGTALK_SECRET` are optional and enable build notifications.
+GitHub Actions builds and pushes the `linux/amd64` and `linux/arm64` operator images to Aliyun and Quay, and packages and publishes the chart on each push. Configure `ALIYUN_REGISTRY_USERNAME`, `ALIYUN_REGISTRY_PASSWORD`, `QUAY_USERNAME`, and `QUAY_PASSWORD` as repository secrets. `DINGTALK_ACCESS_TOKEN` and `DINGTALK_SECRET` are optional and enable build notifications.
 
 ## Uninstall
 
